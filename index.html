@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The Yard Live</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: scoreboard over the live yard with the Nash-DQN panel beside it; controls, results and notes below. One column on phones. */
+:root{
+  --bg:#f3f5f2; --panel:#ffffff; --ink:#15191a; --ink2:#56605d; --rule:#dde3df;
+  --red:#d64545; --blue:#2f6fd1; --amber:#c98a12; --dog:#b97a3c; --accent:#2f6fd1;
+  --display:"Barlow Condensed",system-ui,sans-serif; --body:"Barlow",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0f1312; --panel:#171c1b; --ink:#e9efec; --ink2:#a3aeaa; --rule:#29312e;
+  --red:#ef6b66; --blue:#5d95ec; --amber:#e3a83a; --dog:#d39a5f; --accent:#5d95ec; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f1312; --panel:#171c1b; --ink:#e9efec; --ink2:#a3aeaa; --rule:#29312e;
+  --red:#ef6b66; --blue:#5d95ec; --amber:#e3a83a; --dog:#d39a5f; --accent:#5d95ec; color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.5}
+.wrap{max-width:1040px;margin:0 auto;padding-block:24px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:18px}
+h1{font-family:var(--display);font-weight:700;font-size:clamp(32px,6vw,48px);line-height:1;margin:0;text-transform:uppercase;letter-spacing:.01em}
+h2{font-family:var(--display);font-weight:700;font-size:22px;text-transform:uppercase;letter-spacing:.02em;margin:0 0 8px;line-height:1.1}
+.kicker{font-family:var(--mono);font-size:12.5px;color:var(--ink2);letter-spacing:.06em;text-transform:uppercase;margin:0 0 6px}
+.lede{color:var(--ink2);max-width:72ch;margin:8px 0 0}
+.card{background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:16px 18px;min-width:0}
+.board{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;margin-bottom:4px}
+.team{font-family:var(--display);font-size:22px;font-weight:700;text-transform:uppercase;letter-spacing:.02em;line-height:1.1}
+.team small{display:block;font-family:var(--body);font-size:13px;font-weight:500;text-transform:none;letter-spacing:0;color:var(--ink2)}
+.team.blue{text-align:right}
+.score{font-family:var(--display);font-weight:700;font-size:clamp(24px,7vw,40px);font-variant-numeric:tabular-nums;line-height:1;text-align:center;white-space:nowrap}
+.score .sep{color:var(--ink2);padding:0 clamp(3px,1.2vw,8px)}
+@media (max-width:480px){.team{font-size:18px}.team small{font-size:12px}}
+.scorecap{text-align:center;font-family:var(--mono);font-size:12px;color:var(--ink2);margin:0 0 10px}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;align-items:start}
+@media (max-width:780px){.stage{grid-template-columns:minmax(0,1fr)}}
+canvas{width:100%;display:block}
+#yard{max-width:600px;margin:0 auto;border-radius:8px;touch-action:none;cursor:default}
+#yard.grab{cursor:grab}#yard.grabbing{cursor:grabbing}
+.inside h3{font-family:var(--display);font-size:18px;font-weight:700;text-transform:uppercase;letter-spacing:.02em;margin:0 0 6px}
+#clouds{border-radius:6px;max-width:300px}
+.readout{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-family:var(--mono);font-size:12.5px;margin:10px 0 0;font-variant-numeric:tabular-nums}
+.readout dt{color:var(--ink2)}
+.readout dd{margin:0;text-align:right;min-width:0}
+.readout dd span{white-space:nowrap;display:inline-block}
+.bar{height:6px;border-radius:3px;background:var(--rule);overflow:hidden;margin:8px 0 0}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+.status{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;font-family:var(--mono);font-size:13px;color:var(--ink2);font-variant-numeric:tabular-nums;margin-top:10px}
+.flash{color:var(--ink);font-weight:500}
+.controls{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:end}
+label.sel{display:grid;gap:4px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2)}
+select{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
+.checks{display:flex;gap:14px;flex-wrap:wrap;font-size:14px;color:var(--ink2);margin-top:12px}
+.checks label{display:flex;align-items:center;gap:6px}
+button{font:inherit;font-weight:600;font-size:14px;padding:8px 14px;border-radius:7px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
+button.ghost{background:transparent;color:var(--ink)}
+button.small{font-size:12.5px;padding:4px 10px;margin-top:10px}
+button:focus-visible,select:focus-visible,input:focus-visible,canvas:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.note{color:var(--ink2);font-size:14px;max-width:78ch;margin:10px 0 0}
+kbd{font-family:var(--mono);font-size:12px;border:1px solid var(--rule);border-bottom-width:2px;border-radius:4px;padding:0 5px;background:var(--bg)}
+.pr{color:var(--red)}.pb{color:var(--blue)}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 10px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
+th{font-family:var(--mono);font-size:12px;font-weight:500;color:var(--ink2);text-transform:uppercase;letter-spacing:.04em}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+tr.best td{font-weight:600}
+p.body{max-width:78ch;margin:8px 0 0}
+footer{color:var(--ink2);font-size:13px;font-family:var(--mono)}
+@media (prefers-reduced-motion: reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="kicker">Two houses, one dog · live simulation</p>
+    <h1>The Yard, live: Nash-DQN</h1>
+    <p class="lede">The dog game running in your browser, with every rule ported from <code>dog_game.py</code>. Each round, red and blue each pick a spot; the dog moves to the weighted average of the picks (keeping part of where it was, if the dog has inertia); each player scores minus the squared distance from the dog to its own house. Pick who plays each side, or take a side yourself with the keyboard.</p>
+    <p class="lede">It starts with the <span class="pr">Nash-DQN</span> against a best responder. The Nash-DQN never sees the rules: three small networks learn the payoff table from sampled rounds, MMD reads the equilibrium off their averaged table, then purification and a continuous search sharpen it. The panel beside the yard shows each stage live, graded against the exact answer.</p>
+  </header>
+
+  <section class="card" aria-label="Live game">
+    <div class="board">
+      <div class="team red pr">Red<small id="redName">Nash-DQN</small></div>
+      <div class="score" aria-live="polite"><span id="sR">0.000</span><span class="sep">|</span><span id="sB">0.000</span></div>
+      <div class="team blue pb">Blue<small id="blueName">Best response</small></div>
+    </div>
+    <p class="scorecap">Average payoff per round this game (0 is the dog on your doorstep)</p>
+    <div class="stage">
+      <canvas id="yard" tabindex="0" aria-label="Live yard: two houses, two players and the dog"></canvas>
+      <aside class="inside" aria-label="Inside the Nash-DQN">
+        <h3>Inside the Nash-DQN</h3>
+        <canvas id="clouds" aria-label="MMD clouds on the learned table"></canvas>
+        <div class="bar" aria-hidden="true"><i id="prog"></i></div>
+        <dl class="readout">
+          <dt>Stage</dt><dd id="rStage">starting</dd>
+          <dt>Table error</dt><dd id="rErr">-</dd>
+          <dt>MMD magnet &alpha;</dt><dd id="rAlpha">-</dd>
+          <dt>MMD top spots</dt><dd id="rMMD">-</dd>
+          <dt>After purify</dt><dd id="rPure">-</dd>
+          <dt>After refine</dt><dd id="rRef">-</dd>
+          <dt>Exact Nash</dt><dd id="rNash">-</dd>
+          <dt>Exploitability</dt><dd id="rExp">-</dd>
+          <dt>Dog off Nash</dt><dd id="rDog">-</dd>
+        </dl>
+        <button id="replay" type="button" class="ghost small">Replay MMD</button>
+      </aside>
+    </div>
+    <div class="status"><span id="clock">Game 1 · round 0 of 30</span><span id="flash" class="flash"></span><span id="tally">Exploitability of current picks 0.0000</span></div>
+  </section>
+
+  <section class="card" aria-label="Controls">
+    <div class="controls">
+      <label class="sel" for="red">Red player<select id="red">
+        <option value="dqn" selected>Nash-DQN</option><option value="br">Best response</option><option value="nash">Exact Nash</option><option value="home">Stay at home</option><option value="random">Random</option><option value="you">You (keyboard)</option></select></label>
+      <label class="sel" for="blue">Blue player<select id="blue">
+        <option value="dqn">Nash-DQN</option><option value="br" selected>Best response</option><option value="nash">Exact Nash</option><option value="home">Stay at home</option><option value="random">Random</option><option value="you">You (keyboard)</option></select></label>
+      <label class="sel" for="setup">Houses<select id="setup">
+        <option value="A">A: (.9, .2) and (.1, .8)</option><option value="B">B: (.88, .12) and (.3, .65)</option><option value="C">C: (.8, .5) and (.2, .5)</option>
+        <option value="D">D: (.7, .7) and (.2, .3)</option><option value="E">E: (.95, .95) and (.05, .05)</option><option value="F" selected>F: (.45, .2) and (.3, .8), interior</option>
+        <option value="rand">Random houses each game</option><option value="custom" hidden>Custom (dragged)</option></select></label>
+      <label class="sel" for="start">Start from<select id="start"><option value="home" selected>Their houses</option><option value="random">Random spots</option><option value="placed">Where I placed them</option></select></label>
+      <label class="sel" for="w">w, pull to red<select id="w"><option>0.3</option><option>0.4</option><option selected>0.5</option><option>0.6</option><option>0.7</option></select></label>
+      <label class="sel" for="w0">Inertia w0<select id="w0"><option>0</option><option>0.3</option><option selected>0.6</option><option>0.9</option></select></label>
+      <label class="sel" for="step">Max step<select id="step"><option value="0.05">0.05</option><option value="0.1" selected>0.10</option><option value="0.15">0.15</option><option value="0.25">0.25</option><option value="0">jump</option></select></label>
+      <label class="sel" for="speed">Speed<select id="speed"><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="20">Fast (20×)</option></select></label>
+      <div class="btns">
+        <button id="pause" type="button">Pause</button>
+        <button id="next" type="button" class="ghost">New game</button>
+        <button id="clear" type="button" class="ghost">Reset</button>
+        <button id="rstart" type="button" class="ghost">Random start</button>
+      </div>
+    </div>
+    <div class="checks">
+      <label><input type="checkbox" id="showNash" checked> Exact Nash stars</label>
+      <label><input type="checkbox" id="showGrid" checked> The 49 grid spots</label>
+      <label><input type="checkbox" id="showTrail" checked> Trails</label>
+    </div>
+    <p class="note">Drag and place: drag either player, the dog, or either house to any spot. When you let go, the game restarts from exactly that layout, and later games start there too (Start from: where I placed them). Moving a house changes the game, so the Nash-DQN relearns it.</p>
+    <p class="note">Keyboard: if you play one side, use <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the arrow keys to move your pick. If you play both, red uses <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> and blue uses the arrows. Click the yard first so it receives the keys. A game is 30 rounds, then the next one starts automatically.</p>
+  </section>
+
+  <section class="card" aria-label="Results">
+    <h2>Making the Nash-DQN accurate without game specific tricks</h2>
+    <p class="body">The network that learns the payoff table uses only standard parts: inputs are the two picks, outputs are the two players' payoffs. Graded on 30 random games by exploitability in the true continuous game (how much the players together could still gain by switching to a best response; 0 is an exact Nash equilibrium):</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Network</th><th>Table error</th><th>Mean exploitability</th><th>Worst game</th></tr></thead>
+      <tbody>
+        <tr><td>ReLU, 20 units, plain SGD</td><td>0.051</td><td>0.033</td><td>0.145</td></tr>
+        <tr><td>ReLU, 20 units, plain SGD, 3 averaged</td><td>0.048</td><td>0.031</td><td>0.131</td></tr>
+        <tr><td>ReLU, 20 units, Adam</td><td>0.015</td><td>0.0077</td><td>0.040</td></tr>
+        <tr><td>ReLU, 2 layers of 64, Adam</td><td>0.0059</td><td>0.0011</td><td>0.0068</td></tr>
+        <tr><td>tanh, 2 layers of 64, Adam</td><td>0.0049</td><td>0.0002</td><td>0.0026</td></tr>
+        <tr class="best"><td>tanh, 2 layers of 32, Adam, 3 averaged (this page)</td><td>0.0037</td><td>0.0001</td><td>0.0007</td></tr>
+      </tbody>
+    </table></div>
+    <p class="body">Averaging networks only cancels the mistakes that differ from network to network. The plain ReLU network makes the same mistake every time (it cannot bend smoothly into the curved payoff), so averaging it barely helps. Adam (each weight gets its own step size), a bigger network, and the smooth tanh activation remove that shared mistake; after that, averaging three networks cuts the worst game by about four times.</p>
+  </section>
+
+  <section class="card" aria-label="Inertia">
+    <h2>Inertia: does reacting to the dog pay?</h2>
+    <p class="body">With inertia the dog keeps part of its old position, so where it stands becomes a state. Holding your Nash spot every round is optimal from the centre start in the corner setups (A to E), and without inertia it is optimal everywhere. But from some starting positions, reacting to where the dog is pays: if the dog starts beyond your house, you should pull it back, the opposite of your corner. Setup F, with an interior equilibrium, gains even from the centre. So the fixed Nash action is optimal along its own path, but it is not a Markov perfect equilibrium once the dog has inertia. Exact value iteration in <code>dog_game.py</code> shows where and by how much.</p>
+  </section>
+
+  <footer>Logic ported from dog_game.py: game rules, exact Nash, best responses, exploitability, walking with a max step, MMD (Sokota et al., ICLR 2023), purification and refinement.</footer>
+</div>
+
+<script>
+// ===== The Yard engine: a port of dog_game.py =====
+const YARD = (() => {
+  const GRID = [0, 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6, 1];
+  const ACTS = []; for (const x of GRID) for (const y of GRID) ACTS.push([x, y]);     // 49 spots per player
+  const NA = ACTS.length;
+  const clip01 = v => Math.min(1, Math.max(0, v));
+  const d2 = (p, h) => (p[0] - h[0]) ** 2 + (p[1] - h[1]) ** 2;
+
+  function nash1d(r, b, w) {
+    if (r === b) return [clip01(r), clip01(r)];
+    if (r < b) { const m = nash1d(1 - r, 1 - b, w); return [1 - m[0], 1 - m[1]]; }   // mirror so red's house is the higher one
+    if (r < w) return [r / w, 0];                     // red can put the dog exactly on its house
+    if (b > w) return [1, (b - w) / (1 - w)];         // blue can
+    return [1, 0];                                    // both pinned at the edges: a corner
+  }
+
+  class DogGame {
+    constructor(hr, hb, w = 0.5, w0 = 0, gamma = 0.9) { this.hr = hr.slice(); this.hb = hb.slice(); this.w = w; this.w0 = w0; this.gamma = gamma; }
+    mix(a, b) { const w = this.w; return [w * a[0] + (1 - w) * b[0], w * a[1] + (1 - w) * b[1]]; }
+    stepDog(dog, a, b) { const m = this.mix(a, b), k = this.w0; return [k * dog[0] + (1 - k) * m[0], k * dog[1] + (1 - k) * m[1]]; }
+    payoffs(a, b) { const m = this.mix(a, b); return [-d2(m, this.hr), -d2(m, this.hb)]; }
+    brRed(b) { const w = this.w; return [clip01((this.hr[0] - (1 - w) * b[0]) / w), clip01((this.hr[1] - (1 - w) * b[1]) / w)]; }
+    brBlue(a) { const w = this.w; return [clip01((this.hb[0] - w * a[0]) / (1 - w)), clip01((this.hb[1] - w * a[1]) / (1 - w))]; }
+    exploitability(a, b) {
+      const u = this.payoffs(a, b);
+      return (this.payoffs(this.brRed(b), b)[0] - u[0]) + (this.payoffs(a, this.brBlue(a))[1] - u[1]);
+    }
+    nash() { const x = nash1d(this.hr[0], this.hb[0], this.w), y = nash1d(this.hr[1], this.hb[1], this.w); return [[x[0], y[0]], [x[1], y[1]]]; }
+  }
+
+  function walk(p, t, s) {
+    const dx = t[0] - p[0], dy = t[1] - p[1], n = Math.hypot(dx, dy);
+    return (s <= 0 || n <= s) ? t.slice() : [p[0] + dx / n * s, p[1] + dy / n * s];
+  }
+
+  function payoffTables(g) {                          // Ur[i*NA+j]: payoff when red is on spot i, blue on spot j
+    const Ur = new Float64Array(NA * NA), Ub = new Float64Array(NA * NA);
+    for (let i = 0; i < NA; i++) for (let j = 0; j < NA; j++) { const u = g.payoffs(ACTS[i], ACTS[j]); Ur[i * NA + j] = u[0]; Ub[i * NA + j] = u[1]; }
+    return [Ur, Ub];
+  }
+
+  function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function gauss(rand) { let u = 0, v = 0; while (u === 0) u = rand(); while (v === 0) v = rand(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+
+  // Q network: the two picks in, (Q_red, Q_blue) out. Two tanh layers, trained with Adam on sampled rewards.
+  class Net {
+    constructor(rand, h = 32, lr = 0.003) {
+      this.h = h; this.lr = lr; this.t = 0;
+      const init = (n, sd) => { const a = new Float64Array(n); for (let k = 0; k < n; k++) a[k] = gauss(rand) * sd; return a; };
+      this.W1 = init(5 * h, Math.sqrt(2 / 5)); this.b1 = new Float64Array(h);
+      this.W2 = init(h * h, Math.sqrt(2 / h)); this.b2 = new Float64Array(h);
+      this.W3 = init(h * 2, Math.sqrt(2 / h) * 0.1); this.b3 = new Float64Array(2);
+      this.P = [this.W1, this.b1, this.W2, this.b2, this.W3, this.b3];
+      this.G = this.P.map(p => new Float64Array(p.length)); this.M = this.P.map(p => new Float64Array(p.length)); this.V = this.P.map(p => new Float64Array(p.length));
+      this.h1 = new Float64Array(h); this.h2 = new Float64Array(h); this.d1 = new Float64Array(h); this.dd2 = new Float64Array(h);
+    }
+    forward(x, out) {
+      const h = this.h, W1 = this.W1, W2 = this.W2, W3 = this.W3, h1 = this.h1, h2 = this.h2;
+      for (let k = 0; k < h; k++) { let s = this.b1[k]; for (let d = 0; d < 5; d++) s += x[d] * W1[d * h + k]; h1[k] = Math.tanh(s); }
+      for (let k = 0; k < h; k++) { let s = this.b2[k]; for (let j = 0; j < h; j++) s += h1[j] * W2[j * h + k]; h2[k] = Math.tanh(s); }
+      let o0 = this.b3[0], o1 = this.b3[1];
+      for (let k = 0; k < h; k++) { o0 += h2[k] * W3[k * 2]; o1 += h2[k] * W3[k * 2 + 1]; }
+      out[0] = o0; out[1] = o1; return out;
+    }
+    trainBatch(X, Y, B) {
+      const h = this.h, [gW1, gb1, gW2, gb2, gW3, gb3] = this.G, W2 = this.W2, W3 = this.W3, h1 = this.h1, h2 = this.h2, d1 = this.d1, dd2 = this.dd2, o = [0, 0];
+      for (const g of this.G) g.fill(0);
+      for (let n = 0; n < B; n++) {
+        const x = X[n]; this.forward(x, o);
+        const e0 = (o[0] - Y[n][0]) / B, e1 = (o[1] - Y[n][1]) / B;   // least squares on sampled rewards
+        gb3[0] += e0; gb3[1] += e1;
+        for (let k = 0; k < h; k++) { gW3[k * 2] += h2[k] * e0; gW3[k * 2 + 1] += h2[k] * e1; dd2[k] = (W3[k * 2] * e0 + W3[k * 2 + 1] * e1) * (1 - h2[k] * h2[k]); }
+        for (let k = 0; k < h; k++) gb2[k] += dd2[k];
+        for (let j = 0; j < h; j++) { let s = 0; const r = j * h; for (let k = 0; k < h; k++) { gW2[r + k] += h1[j] * dd2[k]; s += W2[r + k] * dd2[k]; } d1[j] = s * (1 - h1[j] * h1[j]); }
+        for (let j = 0; j < h; j++) { gb1[j] += d1[j]; for (let d = 0; d < 5; d++) gW1[d * h + j] += x[d] * d1[j]; }
+      }
+      this.t++; const c1 = 1 - 0.9 ** this.t, c2 = 1 - 0.999 ** this.t;       // Adam
+      for (let q = 0; q < 6; q++) {
+        const p = this.P[q], g = this.G[q], m = this.M[q], v = this.V[q];
+        for (let k = 0; k < p.length; k++) { m[k] = 0.9 * m[k] + 0.1 * g[k]; v[k] = 0.999 * v[k] + 0.001 * g[k] * g[k]; p[k] -= this.lr * (m[k] / c1) / (Math.sqrt(v[k] / c2) + 1e-8); }
+      }
+    }
+  }
+
+  // One MMD step for both players. Uniform magnet:
+  // new chance  proportional to  [old chance * exp(eta * payoff)] ^ (1 / (1 + alpha * eta))
+  function mmdStep(pr, pb, Qr, Qb, alpha, eta) {
+    const c = 1 + alpha * eta, lr = new Float64Array(NA), lb = new Float64Array(NA);
+    for (let i = 0; i < NA; i++) { let s = 0; for (let j = 0; j < NA; j++) s += Qr[i * NA + j] * pb[j]; lr[i] = (Math.log(pr[i]) + eta * s) / c; }
+    for (let j = 0; j < NA; j++) { let s = 0; for (let i = 0; i < NA; i++) s += Qb[i * NA + j] * pr[i]; lb[j] = (Math.log(pb[j]) + eta * s) / c; }
+    const norm = l => { let mx = -Infinity; for (const v of l) mx = Math.max(mx, v); let z = 0; const p = new Float64Array(NA); for (let k = 0; k < NA; k++) { p[k] = Math.exp(l[k] - mx); z += p[k]; } for (let k = 0; k < NA; k++) p[k] /= z; return p; };
+    return [norm(lr), norm(lb)];
+  }
+  const argmax = a => { let b = 0; for (let k = 1; k < a.length; k++) if (a[k] > a[b]) b = k; return b; };
+
+  // The whole Nash-DQN pipeline, as a generator so the page stays responsive while it runs.
+  function* nashDQN(game, seed = 1, K = 3, STEPS = 3000, B = 40) {
+    const rand = mulberry32(seed), [Ur, Ub] = payoffTables(game), nets = [];
+    const X = Array.from({ length: B }, () => [0, 0, 0, 0, 1]), Y = Array.from({ length: B }, () => [0, 0]);
+    for (let k = 0; k < K; k++) {                     // 1. learn the payoff table from sampled rounds (never told the rule)
+      const net = new Net(rand); nets.push(net);
+      for (let s = 0; s < STEPS; s++) {
+        for (let n = 0; n < B; n++) {
+          const i = (rand() * NA) | 0, j = (rand() * NA) | 0;
+          X[n][0] = ACTS[i][0]; X[n][1] = ACTS[i][1]; X[n][2] = ACTS[j][0]; X[n][3] = ACTS[j][1];
+          Y[n][0] = Ur[i * NA + j]; Y[n][1] = Ub[i * NA + j];
+        }
+        net.trainBatch(X, Y, B);
+        if (s % 60 === 59) yield { stage: "learn", frac: (k * STEPS + s + 1) / (K * STEPS) };
+      }
+    }
+    const o = [0, 0], x = [0, 0, 0, 0, 1];
+    const qfun = (r, b) => { x[0] = r[0]; x[1] = r[1]; x[2] = b[0]; x[3] = b[1]; let q0 = 0, q1 = 0; for (const n of nets) { n.forward(x, o); q0 += o[0]; q1 += o[1]; } return [q0 / K, q1 / K]; };
+    const Qr = new Float64Array(NA * NA), Qb = new Float64Array(NA * NA); let err = 0;
+    for (let i = 0; i < NA; i++) for (let j = 0; j < NA; j++) {   // the averaged learned table
+      const q = qfun(ACTS[i], ACTS[j]); Qr[i * NA + j] = q[0]; Qb[i * NA + j] = q[1];
+      err += (q[0] - Ur[i * NA + j]) ** 2 + (q[1] - Ub[i * NA + j]) ** 2;
+    }
+    const tableErr = Math.sqrt(err / (2 * NA * NA));
+    // 2. MMD on the learned table, magnet weakened from 0.3 to 0.012 over 16 levels, 120 steps each, eta = alpha / L^2
+    let L = 0.5; for (let n = 0; n < NA * NA; n++) L = Math.max(L, Math.abs(Qr[n]), Math.abs(Qb[n]));
+    let pr = new Float64Array(NA).fill(1 / NA), pb = new Float64Array(NA).fill(1 / NA);
+    const snaps = [[pr, pb, 0.3]]; let it = 0;
+    for (let lv = 0; lv < 16; lv++) {
+      const alpha = 0.3 * (0.012 / 0.3) ** (lv / 15), eta = alpha / (L * L);
+      for (let r = 0; r < 120; r++) { [pr, pb] = mmdStep(pr, pb, Qr, Qb, alpha, eta); it++; if (it % 32 === 0) snaps.push([pr, pb, alpha]); }
+      yield { stage: "mmd", frac: it / 1920, alpha, tableErr };
+    }
+    let ir = argmax(pr), ib = argmax(pb);
+    const mmd = { red: ACTS[ir], blue: ACTS[ib], pr: pr[ir], pb: pb[ib] };
+    // 3. purify: pure best responses on the learned table until nobody moves
+    for (let t = 0; t < 30; t++) {
+      let nr = 0; for (let i = 1; i < NA; i++) if (Qr[i * NA + ib] > Qr[nr * NA + ib]) nr = i;
+      let nb = 0; for (let j = 1; j < NA; j++) if (Qb[nr * NA + j] > Qb[nr * NA + nb]) nb = j;
+      if (nr === ir && nb === ib) break; ir = nr; ib = nb;
+    }
+    const red = ACTS[ir].slice(), blue = ACTS[ib].slice(), pure = { red: red.slice(), blue: blue.slice() };
+    // 4. refine: each player climbs its own learned Q anywhere in the square, a coordinate at a time, until nobody moves
+    const climb = (vec, k, who) => {
+      let lo = 0, hi = 1, best = vec[k]; const old = vec[k];
+      for (const n of [401, 41, 41]) {
+        let bi = 0, bv = -Infinity; const step = (hi - lo) / (n - 1);
+        for (let i = 0; i < n; i++) { vec[k] = lo + step * i; const v = qfun(red, blue)[who]; if (v > bv) { bv = v; bi = i; } }
+        best = lo + step * bi; lo = Math.max(0, best - step); hi = Math.min(1, best + step);
+      }
+      vec[k] = best; return Math.abs(best - old);
+    };
+    for (let sweep = 0; sweep < 300; sweep++) {
+      const moved = Math.max(climb(red, 0, 0), climb(red, 1, 0), climb(blue, 0, 1), climb(blue, 1, 1));
+      yield { stage: "refine", frac: 1, sweep };
+      if (moved < 1e-6) break;
+    }
+    const [nr, nb] = game.nash(), m1 = game.mix(red, blue), m2 = game.mix(nr, nb);
+    return { red, blue, pure, mmd, snaps, tableErr, exploit: game.exploitability(red, blue),
+             gridExploit: game.exploitability(pure.red, pure.blue), dogOff: Math.hypot(m1[0] - m2[0], m1[1] - m2[1]) };
+  }
+
+  const SETUPS = { A: [[0.9, 0.2], [0.1, 0.8]], B: [[0.88, 0.12], [0.3, 0.65]], C: [[0.8, 0.5], [0.2, 0.5]],
+                   D: [[0.7, 0.7], [0.2, 0.3]], E: [[0.95, 0.95], [0.05, 0.05]], F: [[0.45, 0.2], [0.3, 0.8]] };
+  return { ACTS, NA, DogGame, walk, payoffTables, nashDQN, mmdStep, mulberry32, SETUPS };
+})();
+if (typeof module !== "undefined") module.exports = YARD;
+</script>
+<script>
+const Y = YARD, $ = id => document.getElementById(id);
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const ROUNDS = 30, ROUNDS_PER_SEC = 4;
+let game, picks, dog, round = 0, gameNo = 1, done = false, pauseUntil = 0, paused = false, trail = [];
+let totals = { red: 0, blue: 0 }, houses = Y.SETUPS.F;
+const keys = new Set();
+const names = { dqn: "Nash-DQN", br: "Best response", nash: "Exact Nash", home: "Stay at home", random: "Random", you: "You" };
+// Nash-DQN state: one pipeline per game (houses and w), cached
+let dqn = { key: null, gen: null, result: null, last: null, snapK: 0 };
+let placed = null, drag = null, lastGeom = null;                 // placed: {red, blue, dog} from drag and place
+
+function setupHouses() {
+  const v = $("setup").value;
+  if (v === "rand") houses = [[Math.random(), Math.random()], [Math.random(), Math.random()]].map(p => p.map(c => Math.round(c * 100) / 100));
+  else if (v !== "custom") houses = Y.SETUPS[v];
+}
+function newGame(fresh) {
+  if (fresh) setupHouses();
+  game = new Y.DogGame(houses[0], houses[1], +$("w").value, +$("w0").value);
+  const start = $("start").value, rnd = () => [Math.random(), Math.random()];
+  if (start === "placed" && placed) { picks = { red: placed.red.slice(), blue: placed.blue.slice() }; dog = placed.dog.slice(); }
+  else if (start === "random") { picks = { red: rnd(), blue: rnd() }; dog = rnd(); }
+  else { picks = { red: game.hr.slice(), blue: game.hb.slice() }; dog = game.mix(picks.red, picks.blue); }   // as in dog_game.py
+  round = 0; done = false; trail = [[...dog, ...picks.red, ...picks.blue]];
+  totals = { red: 0, blue: 0 }; $("flash").textContent = "";
+  const key = houses.flat().join(",") + "|" + game.w;
+  if (key !== dqn.key) { dqn = { key, gen: Y.nashDQN(new Y.DogGame(houses[0], houses[1], game.w)), result: null, last: null, snapK: 0 }; }
+}
+function keyDir(set) {
+  let x = 0, y = 0;
+  if (set === "wasd") { if (keys.has("KeyA")) x -= 1; if (keys.has("KeyD")) x += 1; if (keys.has("KeyW")) y += 1; if (keys.has("KeyS")) y -= 1; }
+  else { if (keys.has("ArrowLeft")) x -= 1; if (keys.has("ArrowRight")) x += 1; if (keys.has("ArrowUp")) y += 1; if (keys.has("ArrowDown")) y -= 1; }
+  return [x, y];
+}
+function target(side, other) {          // where this side wants to stand this round
+  const kind = $(side).value, mine = picks[side], house = side === "red" ? game.hr : game.hb;
+  if (kind === "br") return side === "red" ? game.brRed(other) : game.brBlue(other);
+  if (kind === "nash") return game.nash()[side === "red" ? 0 : 1];
+  if (kind === "home") return house.slice();
+  if (kind === "random") return [Math.random(), Math.random()];
+  if (kind === "dqn") return dqn.result ? dqn.result[side].slice() : mine.slice();   // waits until it has learned
+  const both = $("red").value === "you" && $("blue").value === "you";
+  let d = both ? keyDir(side === "red" ? "wasd" : "arrows") : (() => { const a = keyDir("wasd"), b = keyDir("arrows"); return [a[0] + b[0], a[1] + b[1]]; })();
+  const n = Math.hypot(d[0], d[1]); if (!n) return mine.slice();
+  return [Math.min(1, Math.max(0, mine[0] + d[0] / n)), Math.min(1, Math.max(0, mine[1] + d[1] / n))];
+}
+function tick() {
+  if (drag) return;                       // hold the game still while a piece is being dragged
+  if (done) { if (performance.now() < pauseUntil) return; gameNo++; newGame($("setup").value === "rand"); return; }
+  const step = +$("step").value;
+  const tR = target("red", picks.blue);
+  const tB = target("blue", tR);          // as in dog_game.py: blue responds to red's new pick
+  const kStep = s => ($(s).value === "you" && step <= 0) ? 0.08 : step;
+  picks.red = Y.walk(picks.red, tR, kStep("red"));
+  picks.blue = Y.walk(picks.blue, tB, kStep("blue"));
+  dog = game.stepDog(dog, picks.red, picks.blue); round++;
+  totals.red += -((dog[0] - game.hr[0]) ** 2 + (dog[1] - game.hr[1]) ** 2);
+  totals.blue += -((dog[0] - game.hb[0]) ** 2 + (dog[1] - game.hb[1]) ** 2);
+  trail.push([...dog, ...picks.red, ...picks.blue]); if (trail.length > 31) trail.shift();
+  if (round >= ROUNDS) {
+    done = true; pauseUntil = performance.now() + (+$("speed").value >= 20 ? 150 : 1400);
+    const r = totals.red / ROUNDS, b = totals.blue / ROUNDS;
+    $("flash").innerHTML = `Game over: <span class="pr">red ${r.toFixed(3)}</span>, <span class="pb">blue ${b.toFixed(3)}</span>`;
+  }
+}
+function runDQN(budgetMs) {
+  if (!dqn.gen || dqn.result) return;
+  const t0 = performance.now();
+  while (performance.now() - t0 < budgetMs) {
+    const s = dqn.gen.next();
+    if (s.done) { dqn.result = s.value; dqn.snapK = 0; dqn.gen = null; return; }
+    dqn.last = s.value;
+  }
+}
+
+// ---------- drawing ----------
+function geom(cv, maxW) {
+  const wd = Math.min(cv.getBoundingClientRect().width || maxW, maxW), dpr = devicePixelRatio || 1, ht = wd;
+  if (cv.width !== Math.round(wd * dpr) || cv.height !== Math.round(ht * dpr)) { cv.width = Math.round(wd * dpr); cv.height = Math.round(ht * dpr); cv.style.height = ht + "px"; }
+  const x = cv.getContext("2d"); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, wd, ht);
+  const pad = Math.max(14, wd * 0.05), s = wd - 2 * pad;
+  return { x, wd, ht, pad, s, P: (px, py) => [pad + px * s, pad + (1 - py) * s] };
+}
+function lawn(g) {
+  const { x, wd, ht, pad, s } = g;
+  x.fillStyle = "#2c6a37"; x.fillRect(0, 0, wd, ht);
+  x.save(); x.beginPath(); x.rect(pad, pad, s, s); x.clip();
+  x.fillStyle = "#3f8f4a"; x.fillRect(pad, pad, s, s);
+  x.fillStyle = "#378343"; const band = s / 10;
+  for (let k = -12; k < 24; k += 2) { x.beginPath(); x.moveTo(pad + k * band, pad); x.lineTo(pad + (k + 1) * band, pad); x.lineTo(pad + (k + 1) * band - s, pad + s); x.lineTo(pad + k * band - s, pad + s); x.closePath(); x.fill(); }
+  x.restore();
+  x.strokeStyle = "rgba(255,255,255,0.92)"; x.lineWidth = Math.max(1.5, s * 0.004); x.strokeRect(pad, pad, s, s);
+}
+function house(g, p, col) {
+  const { x, s } = g, [cx, cy] = g.P(p[0], p[1]), u = Math.max(9, s * 0.03);
+  x.fillStyle = col; x.fillRect(cx - u, cy - u * 0.5, 2 * u, 1.5 * u);
+  x.beginPath(); x.moveTo(cx - u * 1.3, cy - u * 0.45); x.lineTo(cx, cy - u * 1.6); x.lineTo(cx + u * 1.3, cy - u * 0.45); x.closePath();
+  x.fillStyle = "rgba(0,0,0,0.35)"; x.fill(); x.strokeStyle = col; x.lineWidth = 2; x.stroke();
+  x.fillStyle = "rgba(255,255,255,0.85)"; x.fillRect(cx - u * 0.28, cy + u * 0.3, u * 0.56, u * 0.7);
+}
+function star(g, p, r) {
+  const { x } = g, [cx, cy] = g.P(p[0], p[1]);
+  x.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * 0.45 : r; x.lineTo(cx + rr * Math.cos(a), cy + rr * Math.sin(a)); }
+  x.closePath(); x.fillStyle = css("--amber"); x.fill(); x.strokeStyle = "rgba(0,0,0,0.35)"; x.lineWidth = 1; x.stroke();
+}
+function drawDog(g, p) {
+  const { x, s } = g, [cx, cy] = g.P(p[0], p[1]), r = Math.max(8, s * 0.026), col = css("--dog");
+  x.fillStyle = "#6b4a2b"; [-1, 1].forEach(sd => { x.beginPath(); x.ellipse(cx + sd * r * 0.85, cy - r * 0.55, r * 0.42, r * 0.6, sd * 0.5, 0, 7); x.fill(); });
+  x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fillStyle = col; x.fill(); x.strokeStyle = "#ffffff"; x.lineWidth = 2; x.stroke();
+  x.fillStyle = "#15191a"; [-1, 1].forEach(sd => { x.beginPath(); x.arc(cx + sd * r * 0.35, cy - r * 0.15, r * 0.14, 0, 7); x.fill(); });
+  x.beginPath(); x.arc(cx, cy + r * 0.32, r * 0.2, 0, 7); x.fill();
+}
+function drawYard() {
+  const g = geom($("yard"), 600), { x, s } = g; lastGeom = g;
+  lawn(g);
+  if ($("showGrid").checked) { x.fillStyle = "rgba(255,255,255,0.35)"; for (const a of Y.ACTS) { const [cx, cy] = g.P(a[0], a[1]); x.beginPath(); x.arc(cx, cy, 2, 0, 7); x.fill(); } }
+  house(g, game.hr, css("--red")); house(g, game.hb, css("--blue"));
+  if ($("showNash").checked) { const [nr, nb] = game.nash(); star(g, nr, Math.max(8, s * 0.025)); star(g, nb, Math.max(8, s * 0.025)); }
+  if ($("showTrail").checked && trail.length > 1) {
+    [[2, "--red", 3], [4, "--blue", 3], [0, null, 2.5]].forEach(([o, c, lw]) => {
+      x.strokeStyle = c ? css(c) : "#15191a"; x.lineWidth = lw; x.lineCap = "round";
+      for (let k = 1; k < trail.length; k++) { x.globalAlpha = 0.15 + 0.6 * k / trail.length; x.beginPath(); x.moveTo(...g.P(trail[k - 1][o], trail[k - 1][o + 1])); x.lineTo(...g.P(trail[k][o], trail[k][o + 1])); x.stroke(); }
+      x.globalAlpha = 1;
+    });
+  }
+  x.setLineDash([5, 5]); x.lineWidth = 1.5;
+  [["red", "--red"], ["blue", "--blue"]].forEach(([sd, c]) => { x.strokeStyle = css(c); x.globalAlpha = 0.7; x.beginPath(); x.moveTo(...g.P(...picks[sd])); x.lineTo(...g.P(...dog)); x.stroke(); });
+  x.setLineDash([]); x.globalAlpha = 1;
+  [["red", "--red", "R"], ["blue", "--blue", "B"]].forEach(([sd, c, l]) => {
+    const [cx, cy] = g.P(...picks[sd]), r = Math.max(9, s * 0.03);
+    x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fillStyle = css(c); x.fill(); x.strokeStyle = "#ffffff"; x.lineWidth = 2.5; x.stroke();
+    x.fillStyle = "#ffffff"; x.font = `600 ${Math.round(r * 1.1)}px Barlow, system-ui, sans-serif`; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(l, cx, cy + 1);
+  });
+  drawDog(g, dog);
+}
+function drawClouds() {
+  const g = geom($("clouds"), 300), { x, s } = g;
+  lawn(g); house(g, game.hr, css("--red")); house(g, game.hb, css("--blue"));
+  const snaps = dqn.result ? dqn.result.snaps : null;
+  let pr = null, pb = null;
+  if (snaps) { const k = Math.min(Math.floor(dqn.snapK), snaps.length - 1); [pr, pb] = snaps[k]; }
+  else { pr = pb = new Float64Array(Y.NA).fill(1 / Y.NA); }
+  const off = s * 0.012;
+  [[pb, "--blue", -off], [pr, "--red", off]].forEach(([p, c, o]) => {
+    x.fillStyle = css(c); x.globalAlpha = 0.72;
+    for (let k = 0; k < Y.NA; k++) { const [cx, cy] = g.P(Y.ACTS[k][0], Y.ACTS[k][1]); const r = 1 + s * 0.11 * Math.sqrt(p[k]); x.beginPath(); x.arc(cx + o, cy - o, r, 0, 7); x.fill(); }
+    x.globalAlpha = 1;
+  });
+  const [nr, nb] = game.nash(); star(g, nr, 7); star(g, nb, 7);
+  if (dqn.result && Math.floor(dqn.snapK) >= snaps.length - 1) {
+    [["red", "--red"], ["blue", "--blue"]].forEach(([sd, c]) => { const [cx, cy] = g.P(...dqn.result[sd]); x.beginPath(); x.arc(cx, cy, 6, 0, 7); x.strokeStyle = "#ffffff"; x.lineWidth = 3; x.stroke(); x.strokeStyle = css(c); x.lineWidth = 1.5; x.stroke(); });
+  }
+}
+const fmt = p => `(${p[0].toFixed(2)}, ${p[1].toFixed(2)})`;
+function readouts() {
+  const r = dqn.result, l = dqn.last, [nr, nb] = game.nash();
+  $("rNash").innerHTML = `<span class="pr">${fmt(nr)}</span> <span class="pb">${fmt(nb)}</span>`;
+  let frac = 0;
+  if (!r) {
+    if (!l) { $("rStage").textContent = "starting"; }
+    else if (l.stage === "learn") { $("rStage").textContent = `learning the table ${Math.round(l.frac * 100)}%`; frac = l.frac * 0.8; }
+    else if (l.stage === "mmd") { $("rStage").textContent = "running MMD"; $("rAlpha").textContent = l.alpha.toFixed(3); $("rErr").textContent = l.tableErr.toFixed(4); frac = 0.8 + 0.15 * l.frac; }
+    else { $("rStage").textContent = `refining, sweep ${l.sweep + 1}`; frac = 0.97; }
+    if (!l || l.stage === "learn") ["rErr", "rAlpha", "rMMD", "rPure", "rRef", "rExp", "rDog"].forEach(id => $(id).textContent = "-");
+    $("flash").textContent = (($("red").value === "dqn" || $("blue").value === "dqn") && !done) ? "Nash-DQN is learning this game" : $("flash").textContent;
+  } else {
+    frac = 1;
+    $("rStage").textContent = "ready";
+    $("rErr").textContent = r.tableErr.toFixed(4);
+    const k = Math.min(Math.floor(dqn.snapK), r.snaps.length - 1); $("rAlpha").textContent = r.snaps[k][2].toFixed(3);
+    $("rMMD").innerHTML = `<span class="pr">${fmt(r.mmd.red)} ${Math.round(r.mmd.pr * 100)}%</span> <span class="pb">${fmt(r.mmd.blue)} ${Math.round(r.mmd.pb * 100)}%</span>`;
+    $("rPure").innerHTML = `<span class="pr">${fmt(r.pure.red)}</span> <span class="pb">${fmt(r.pure.blue)}</span>`;
+    $("rRef").innerHTML = `<span class="pr">${fmt(r.red)}</span> <span class="pb">${fmt(r.blue)}</span>`;
+    $("rExp").textContent = `${r.gridExploit.toFixed(4)} → ${r.exploit.toFixed(4)}`;
+    $("rDog").textContent = r.dogOff.toFixed(4);
+    if ($("flash").textContent === "Nash-DQN is learning this game") $("flash").textContent = "";
+  }
+  $("prog").style.width = (frac * 100).toFixed(1) + "%";
+}
+function board() {
+  const n = Math.max(1, round);
+  $("sR").textContent = (totals.red / n).toFixed(3); $("sB").textContent = (totals.blue / n).toFixed(3);
+  $("clock").textContent = `Game ${gameNo} · round ${round} of ${ROUNDS}`;
+  $("tally").textContent = `Exploitability of current picks ${game.exploitability(picks.red, picks.blue).toFixed(4)}`;
+}
+let last = performance.now(), acc = 0;
+function loop(now) {
+  const dt = Math.min(0.25, (now - last) / 1000); last = now;
+  runDQN(dqn.result ? 0 : 14);
+  if (dqn.result && dqn.snapK < dqn.result.snaps.length - 1) dqn.snapK += dt * 20;
+  if (!paused) { acc += dt * ROUNDS_PER_SEC * (+$("speed").value); let n = 0; while (acc >= 1 && n < 200) { tick(); acc -= 1; n++; } if (n >= 200) acc = 0; }
+  drawYard(); drawClouds(); readouts(); board();
+  requestAnimationFrame(loop);
+}
+function setNames() { $("redName").textContent = names[$("red").value]; $("blueName").textContent = names[$("blue").value]; }
+$("pause").onclick = () => { paused = !paused; $("pause").textContent = paused ? "Resume" : "Pause"; };
+$("next").onclick = () => { gameNo++; newGame($("setup").value === "rand"); };
+$("clear").onclick = () => { gameNo = 1; newGame(true); };
+$("replay").onclick = () => { dqn.snapK = 0; };
+["red", "blue"].forEach(s => $(s).onchange = () => { setNames(); if ($(s).value === "you") $("yard").focus(); });
+["setup", "w"].forEach(s => $(s).onchange = () => { gameNo++; newGame(true); });
+["w0"].forEach(s => $(s).onchange = () => { game.w0 = +$(s).value; });
+addEventListener("keydown", e => {
+  if (!(e.code.startsWith("Arrow") || ["KeyW", "KeyA", "KeyS", "KeyD"].includes(e.code))) return;
+  if ((document.activeElement === $("yard") || $("red").value === "you" || $("blue").value === "you") && document.activeElement.tagName !== "SELECT") { keys.add(e.code); e.preventDefault(); }
+});
+addEventListener("keyup", e => keys.delete(e.code));
+addEventListener("blur", () => keys.clear());
+// ---------- drag and place ----------
+function toYard(e) {
+  const g = lastGeom; if (!g) return null;
+  const r = $("yard").getBoundingClientRect(), cx = e.clientX - r.left, cy = e.clientY - r.top;
+  return [Math.min(1, Math.max(0, (cx - g.pad) / g.s)), Math.min(1, Math.max(0, 1 - (cy - g.pad) / g.s))];
+}
+function pieceAt(q) {
+  const g = lastGeom, rr = Math.max(9, g.s * 0.03) / g.s + 0.01, u = Math.max(9, g.s * 0.03) / g.s;
+  for (const [k, p] of [["red", picks.red], ["blue", picks.blue], ["dog", dog]])        // drawn on top, so picked first
+    if (Math.hypot(p[0] - q[0], p[1] - q[1]) < rr) return k;
+  for (const [k, p] of [["hr", game.hr], ["hb", game.hb]])                              // the house's body and roof
+    if (Math.abs(q[0] - p[0]) < 1.3 * u && q[1] > p[1] - u && q[1] < p[1] + 1.6 * u) return k;
+  return null;
+}
+function place(k, q) {
+  if (k === "red" || k === "blue") picks[k] = q;
+  else if (k === "dog") dog = q;
+  else { if (k === "hr") game.hr = q; else game.hb = q; houses = [game.hr.slice(), game.hb.slice()]; }
+  trail = [[...dog, ...picks.red, ...picks.blue]];
+}
+function restartFromLayout(houseMoved) {
+  placed = { red: picks.red.slice(), blue: picks.blue.slice(), dog: dog.slice() };
+  $("start").value = "placed";
+  if (houseMoved) { const o = $("setup").querySelector('option[value="custom"]'); o.hidden = false; $("setup").value = "custom"; }
+  gameNo++; newGame(false);              // a moved house is a new game, so the Nash-DQN relearns it
+}
+$("yard").addEventListener("pointerdown", e => {
+  const q = toYard(e); if (!q) return; const k = pieceAt(q); if (!k) return;
+  drag = { k, moved: false }; $("yard").setPointerCapture(e.pointerId); $("yard").classList.add("grabbing"); e.preventDefault();
+});
+$("yard").addEventListener("pointermove", e => {
+  const q = toYard(e); if (!q) return;
+  if (!drag) { $("yard").classList.toggle("grab", !!pieceAt(q)); return; }
+  drag.moved = true; place(drag.k, q);
+});
+const endDrag = () => {
+  if (!drag) return; const { k, moved } = drag; drag = null; $("yard").classList.remove("grabbing");
+  if (moved) restartFromLayout(k === "hr" || k === "hb");
+};
+$("yard").addEventListener("pointerup", endDrag); $("yard").addEventListener("pointercancel", endDrag);
+$("start").onchange = () => { gameNo++; newGame(false); };
+$("rstart").onclick = () => { $("start").value = "random"; gameNo++; newGame(false); };
+setNames(); newGame(true); requestAnimationFrame(loop);
+</script>
+</body>
+</html>
